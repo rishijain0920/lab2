@@ -15,11 +15,11 @@ from sklearn.preprocessing import StandardScaler
 
 ROLL_NO = "2022BCD0007"
 STUDENT_NAME = "Rishi Jain"
-MODEL_TYPE = os.getenv("MODEL_TYPE", "Lasso")
+MODEL_TYPE = os.getenv("MODEL_TYPE", "LinearRegression")
 TEST_SIZE = float(os.getenv("TEST_SIZE", "0.2"))
 RANDOM_STATE = int(os.getenv("RANDOM_STATE", "42"))
 APPLY_SCALING = os.getenv("APPLY_SCALING", "true").lower() in {"1", "true", "yes", "y"}
-ALPHA = float(os.getenv("ALPHA", "0.1"))
+ALPHA = float(os.getenv("ALPHA", "1.0"))
 
 
 def build_model():
