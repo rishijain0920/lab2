@@ -1,0 +1,5 @@
+[core]
+    remote = s3remote_2022bcd0007
+['remote "s3remote_2022bcd0007"']
+    url = s3://dvc-2022bcd0007
+    endpointurl = http://127.0.0.1:9000

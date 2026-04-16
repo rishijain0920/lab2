@@ -1,0 +1,41 @@
+# Lab 5: Custom Jenkins Docker Image
+# Student: Rishi Jain
+# Roll No: 2022BCD0007
+
+FROM jenkins/jenkins:lts
+
+USER root
+
+RUN apt-get update && apt-get install -y \
+    python3 \
+    python3-pip \
+    python3-venv \
+    jq \
+    bc \
+    curl \
+    git \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN curl -fsSL https://get.docker.com -o get-docker.sh && \
+    sh get-docker.sh && \
+    rm get-docker.sh
+
+RUN pip3 install --break-system-packages --no-cache-dir \
+    pandas \
+    numpy \
+    scikit-learn \
+    joblib \
+    requests
+
+RUN jenkins-plugin-cli --plugins \
+    workflow-aggregator \
+    git \
+    docker-workflow \
+    pipeline-utility-steps
+
+USER jenkins
+
+LABEL maintainer="2022BCD0007 - Rishi Jain"
+LABEL description="Custom Jenkins image for MLOps Labs"
+LABEL roll_no="2022BCD0007"

@@ -1,0 +1,82 @@
+name: Lab 3 - Dockerized Inference Validation
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'train.py'
+      - 'main.py'
+      - 'Dockerfile'
+      - 'requirements.txt'
+      - 'jenkins/valid_request.json'
+      - '.github/workflows/lab3_docker.yml'
+  workflow_dispatch:
+
+jobs:
+  build-validate-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Train best model artifact
+        run: python train.py
+
+      - name: Build Docker image
+        run: docker build -t local-wine-quality:ci .
+
+      - name: Run Docker image
+        run: docker run -d --name wine-quality-ci -p 8000:8000 local-wine-quality:ci
+
+      - name: Wait for API
+        run: |
+          for i in {1..30}; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/health || true)
+            if [ "$code" = "200" ]; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'API did not become ready in time'
+          docker logs wine-quality-ci || true
+          exit 1
+
+      - name: Validate prediction endpoint
+        run: |
+          curl -s -X POST http://127.0.0.1:8000/predict \
+            -H 'Content-Type: application/json' \
+            --data @jenkins/valid_request.json | tee prediction.json
+          python - <<'PY'
+          import json
+          payload = json.load(open('prediction.json'))
+          assert payload['roll_no'] == '2022BCD0007'
+          assert 'wine_quality' in payload
+          print(payload)
+          PY
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Push Docker image
+        run: |
+          docker tag local-wine-quality:ci ${{ secrets.DOCKERHUB_USERNAME }}/wine-quality:latest
+          docker tag local-wine-quality:ci ${{ secrets.DOCKERHUB_USERNAME }}/wine-quality:${{ github.run_number }}
+          docker push ${{ secrets.DOCKERHUB_USERNAME }}/wine-quality:latest
+          docker push ${{ secrets.DOCKERHUB_USERNAME }}/wine-quality:${{ github.run_number }}
+
+      - name: Cleanup
+        if: always()
+        run: |
+          docker rm -f wine-quality-ci || true

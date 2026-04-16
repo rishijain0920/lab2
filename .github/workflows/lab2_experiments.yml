@@ -1,0 +1,87 @@
+name: Lab 2 - Experiment Tracking
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'train.py'
+      - 'requirements.txt'
+      - 'data/winequality-red.csv'
+      - '.github/workflows/lab2_experiments.yml'
+  workflow_dispatch:
+
+jobs:
+  experiments:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - slug: baseline-linear
+            experiment_name: Baseline - LinearRegression, scaling, split 0.2
+            model_type: LinearRegression
+            alpha: '0.0'
+            test_size: '0.2'
+            apply_scaling: 'true'
+          - slug: ridge-alpha-1
+            experiment_name: Ridge alpha=1.0, scaling, split 0.2
+            model_type: Ridge
+            alpha: '1.0'
+            test_size: '0.2'
+            apply_scaling: 'true'
+          - slug: lasso-alpha-01
+            experiment_name: Lasso alpha=0.1, scaling, split 0.2
+            model_type: Lasso
+            alpha: '0.1'
+            test_size: '0.2'
+            apply_scaling: 'true'
+          - slug: lasso-split-03
+            experiment_name: Lasso alpha=0.1, scaling, split 0.3
+            model_type: Lasso
+            alpha: '0.1'
+            test_size: '0.3'
+            apply_scaling: 'true'
+    env:
+      MODEL_TYPE: ${{ matrix.model_type }}
+      ALPHA: ${{ matrix.alpha }}
+      TEST_SIZE: ${{ matrix.test_size }}
+      APPLY_SCALING: ${{ matrix.apply_scaling }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run experiment
+        run: python train.py
+
+      - name: Save experiment metrics copy
+        run: |
+          cp app/artifacts/metrics.json app/artifacts/${{ matrix.slug }}-metrics.json
+
+      - name: Upload experiment artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab2-${{ matrix.slug }}
+          path: app/artifacts/${{ matrix.slug }}-metrics.json
+
+      - name: Experiment summary
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          metrics = json.loads(Path('app/artifacts/metrics.json').read_text())
+          print(metrics)
+          PY
+          echo "## ${{ matrix.experiment_name }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Model: ${{ matrix.model_type }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Alpha: ${{ matrix.alpha }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Test Size: ${{ matrix.test_size }}" >> $GITHUB_STEP_SUMMARY

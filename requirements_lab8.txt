@@ -1,0 +1,10 @@
+pandas
+numpy
+scikit-learn
+joblib
+dvc
+dvc-s3
+huggingface_hub
+fastapi
+uvicorn
+pydantic
