@@ -10,6 +10,8 @@ PG_DATABASE="${PG_DATABASE:-mlflow}"
 MINIO_BUCKET="${MINIO_BUCKET:-mlflow-${ROLL_NO,,}}"
 MINIO_ROOT_USER="${MINIO_ROOT_USER:?Set MINIO_ROOT_USER before running this script}"
 MINIO_ROOT_PASSWORD="${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD before running this script}"
+MINIO_ENDPOINT="${MINIO_ENDPOINT:-http://172.17.0.1:9000}"
+USE_EXTERNAL_MINIO="${USE_EXTERNAL_MINIO:-true}"
 PG_PASSWORD="${PG_PASSWORD:?Set PG_PASSWORD before running this script}"
 
 if ! kind get clusters | grep -qx "$CLUSTER_NAME"; then
@@ -30,12 +32,19 @@ helm upgrade --install mlflow-postgresql bitnami/postgresql \
   --set auth.database="$PG_DATABASE" \
   --set primary.persistence.enabled=false
 
-helm upgrade --install mlflow-minio bitnami/minio \
-  --namespace "$NAMESPACE" \
-  --set auth.rootUser="$MINIO_ROOT_USER" \
-  --set auth.rootPassword="$MINIO_ROOT_PASSWORD" \
-  --set defaultBuckets="$MINIO_BUCKET" \
-  --set persistence.enabled=false
+if [[ "$USE_EXTERNAL_MINIO" == "true" ]]; then
+  helm uninstall mlflow-minio --namespace "$NAMESPACE" >/dev/null 2>&1 || true
+  MINIO_STATUS_MESSAGE="External MinIO endpoint: $MINIO_ENDPOINT"
+else
+  helm upgrade --install mlflow-minio bitnami/minio \
+    --namespace "$NAMESPACE" \
+    --set auth.rootUser="$MINIO_ROOT_USER" \
+    --set auth.rootPassword="$MINIO_ROOT_PASSWORD" \
+    --set defaultBuckets="$MINIO_BUCKET" \
+    --set persistence.enabled=false
+  MINIO_ENDPOINT="http://mlflow-minio:9000"
+  MINIO_STATUS_MESSAGE="MinIO console: kubectl -n $NAMESPACE port-forward svc/mlflow-minio 9000:9000 9001:9001"
+fi
 
 helm upgrade --install mlflow community-charts/mlflow \
   --namespace "$NAMESPACE" \
@@ -54,14 +63,13 @@ helm upgrade --install mlflow community-charts/mlflow \
   --set artifactRoot.s3.awsSecretAccessKey="$MINIO_ROOT_PASSWORD" \
   --set-string extraEnvVars.AWS_DEFAULT_REGION=us-east-1 \
   --set-string extraEnvVars.AWS_EC2_METADATA_DISABLED=true \
-  --set-string extraEnvVars.MLFLOW_S3_ENDPOINT_URL=http://mlflow-minio:9000 \
+  --set-string extraEnvVars.MLFLOW_S3_ENDPOINT_URL="$MINIO_ENDPOINT" \
   --set postgresql.enabled=false
 
 kubectl wait --namespace "$NAMESPACE" --for=condition=Ready pod -l app.kubernetes.io/instance=mlflow-postgresql --timeout=300s
-kubectl wait --namespace "$NAMESPACE" --for=condition=Ready pod -l app.kubernetes.io/instance=mlflow-minio --timeout=300s
 kubectl wait --namespace "$NAMESPACE" --for=condition=Ready pod -l app.kubernetes.io/instance=mlflow --timeout=300s
 
 echo "Cluster ready: $CLUSTER_NAME"
 echo "Namespace: $NAMESPACE"
 echo "MLflow service: kubectl -n $NAMESPACE port-forward svc/mlflow 8080:80"
-echo "MinIO console: kubectl -n $NAMESPACE port-forward svc/mlflow-minio 9000:9000 9001:9001"
+echo "$MINIO_STATUS_MESSAGE"
